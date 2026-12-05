@@ -29,6 +29,7 @@ target_link_libraries(go2_policy_core PUBLIC
 find_package(rclcpp REQUIRED)
 add_executable(policy_node src/policy_node.cpp)
 ament_target_dependencies(policy_node rclcpp)
+target_link_libraries(policy_node go2_policy_core)
 install(TARGETS policy_node DESTINATION lib/${PROJECT_NAME})
 
 if(BUILD_TESTING)
