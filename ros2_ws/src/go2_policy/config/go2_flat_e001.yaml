@@ -8,3 +8,6 @@ policy_node:
     default_joint_pos: [0.1, -0.1, 0.1, -0.1,
                         0.8, 0.8, 1.0, 1.0,
                         -1.5, -1.5, -1.5, -1.5]
+    cmd_timeout: 0.5                  # seconds without /cmd_vel → stand still
+    command_limits: [1.0, 1.0, 1.0]   # max |vx|, |vy| [m/s], |wz| [rad/s]: training ranges
+    action_clip: 7.0                  # max |raw action|; set from golden data (see below)                        

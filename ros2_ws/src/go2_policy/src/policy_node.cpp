@@ -1,3 +1,5 @@
+#include <algorithm>
+#include <array>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -29,6 +31,7 @@ public:
     loadParameters();
     createPolicy();
     createSubscribers();
+    createPublisher();
     createTimer();  // last: it starts ticking immediately
     RCLCPP_INFO(get_logger(), "policy_node started");
   }
@@ -43,6 +46,10 @@ private:
       "joint_names", std::vector<std::string>{});
     const auto default_q = declare_parameter<std::vector<double>>(
       "default_joint_pos", std::vector<double>{});
+    cmd_timeout_ = declare_parameter<double>("cmd_timeout", 0.0);
+    action_clip_ = static_cast<float>(declare_parameter<double>("action_clip", 0.0));
+    const auto limits = declare_parameter<std::vector<double>>(
+      "command_limits", std::vector<double>{});
 
     if (model_path_.empty()) {
       throw std::runtime_error("parameter 'model_path' is not set");
@@ -53,13 +60,25 @@ private:
     if (joint_names_.size() != kNumJoints || default_q.size() != kNumJoints) {
       throw std::runtime_error("'joint_names' and 'default_joint_pos' need exactly 12 entries");
     }
+    if (cmd_timeout_ <= 0.0 || action_clip_ <= 0.0f) {
+      throw std::runtime_error("'cmd_timeout' and 'action_clip' must be > 0");
+    }
+    if (limits.size() != 3) {
+      throw std::runtime_error("'command_limits' needs 3 entries: vx, vy, wz");
+    }
 
     for (std::size_t i = 0; i < kNumJoints; ++i) {
       default_q_[i] = static_cast<float>(default_q[i]);
     }
+    for (std::size_t i = 0; i < 3; ++i) {
+      cmd_limits_[i] = static_cast<float>(limits[i]);
+    }
 
     RCLCPP_INFO(get_logger(), "model: %s", model_path_.c_str());
-    RCLCPP_INFO(get_logger(), "action scale: %.2f", action_scale_);
+    RCLCPP_INFO(get_logger(), "action scale %.2f, clip %.1f, cmd timeout %.2f s",
+      action_scale_, action_clip_, cmd_timeout_);
+    RCLCPP_INFO(get_logger(), "command limits: vx %.2f  vy %.2f  wz %.2f",
+      cmd_limits_[0], cmd_limits_[1], cmd_limits_[2]);
     for (std::size_t i = 0; i < kNumJoints; ++i) {
       RCLCPP_INFO(get_logger(), "joint %2zu  %-16s default %+.2f",
         i, joint_names_[i].c_str(), default_q_[i]);
@@ -98,6 +117,11 @@ private:
       [this](const geometry_msgs::msg::Twist & msg) {onCmdVel(msg);});
   }
 
+  void createPublisher()
+  {
+    joint_cmd_pub_ = create_publisher<sensor_msgs::msg::JointState>("/joint_command", 10);
+  }
+
   // Tick at 50 Hz on the node's clock (follows simulation time when use_sim_time is set).
   void createTimer()
   {
@@ -106,7 +130,7 @@ private:
       [this]() {onTimer();});
   }
 
-  // The control loop: latest values -> observation -> network -> joint targets.
+  // The control loop: latest values -> observation -> network -> joint targets -> publish.
   void onTimer()
   {
     // Safety rule 1: wait until every sensor has spoken at least once.
@@ -119,20 +143,55 @@ private:
       return;
     }
 
-    const Observation obs = builder_->build(state_, cmd_, last_action_);
-    const JointArray action = policy_->run(obs);
+    VelocityCommand cmd = cmd_;
+
+    // Safety rule 2: no recent /cmd_vel -> stand still.
+    const bool timed_out = (now() - last_cmd_time_).seconds() > cmd_timeout_;
+    if (timed_out) {
+      cmd = {0.0f, 0.0f, 0.0f};
+    }
+    if (timed_out != cmd_timed_out_) {  // report changes, not states
+      cmd_timed_out_ = timed_out;
+      if (timed_out) {
+        RCLCPP_WARN(get_logger(), "no /cmd_vel for %.1f s: standing still", cmd_timeout_);
+      } else {
+        RCLCPP_INFO(get_logger(), "/cmd_vel received: following commands");
+      }
+    }
+
+    // The policy never saw commands outside its training range.
+    cmd.vx = std::clamp(cmd.vx, -cmd_limits_[0], cmd_limits_[0]);
+    cmd.vy = std::clamp(cmd.vy, -cmd_limits_[1], cmd_limits_[1]);
+    cmd.wz = std::clamp(cmd.wz, -cmd_limits_[2], cmd_limits_[2]);
+
+    const Observation obs = builder_->build(state_, cmd, last_action_);
+    JointArray action = policy_->run(obs);
+
+    // Safety rule 3: cut off extreme outputs (normal walking never reaches the limit).
+    bool clipped = false;
+    for (std::size_t i = 0; i < kNumJoints; ++i) {
+      const float c = std::clamp(action[i], -action_clip_, action_clip_);
+      if (c != action[i]) {
+        clipped = true;
+      }
+      action[i] = c;
+    }
+    if (clipped) {
+      RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 1000, "actions clipped to ±%.1f", action_clip_);
+    }
 
     JointArray target_q{};
     for (std::size_t i = 0; i < kNumJoints; ++i) {
       target_q[i] = default_q_[i] + action_scale_ * action[i];
     }
 
-    last_action_ = action;  // the RAW action, as the observation expects
+    last_action_ = action;  // what was actually sent (identical to raw unless clipped)
 
-    // Temporary until step 5 publishes the targets.
-    RCLCPP_INFO_THROTTLE(get_logger(), *get_clock(), 1000,
-      "FL leg targets: hip %+.3f  thigh %+.3f  calf %+.3f",
-      target_q[0], target_q[4], target_q[8]);
+    sensor_msgs::msg::JointState out;
+    out.header.stamp = now();
+    out.name = joint_names_;
+    out.position.assign(target_q.begin(), target_q.end());
+    joint_cmd_pub_->publish(out);
   }
 
   // Store joint angles and speeds in Isaac Lab order, whatever order the sender uses.
@@ -214,9 +273,6 @@ private:
       static_cast<float>(msg.linear.y),
       static_cast<float>(msg.angular.z)};
     last_cmd_time_ = now();
-
-    RCLCPP_INFO_THROTTLE(get_logger(), *get_clock(), 1000,
-      "cmd_vel: vx %+.2f  vy %+.2f  wz %+.2f", cmd_.vx, cmd_.vy, cmd_.wz);
   }
 
   // Settings
@@ -225,11 +281,14 @@ private:
   std::vector<std::string> joint_names_;
   JointArray default_q_{};
   std::unordered_map<std::string, std::size_t> joint_index_;  // joint name -> Isaac Lab index
+  double cmd_timeout_{0.0};
+  float action_clip_{0.0f};
+  std::array<float, 3> cmd_limits_{};  // max |vx|, |vy|, |wz|
 
   // Core library, created after parameters are known
   std::unique_ptr<ObservationBuilder> builder_;
   std::unique_ptr<PolicyRunner> policy_;
-  JointArray last_action_{};  // raw network output from the previous step (zeros at start)
+  JointArray last_action_{};  // action sent in the previous step (zeros at start)
 
   // Latest sensor values (written by callbacks, read by the 50 Hz loop)
   RobotState state_{};
@@ -240,12 +299,14 @@ private:
   // Latest command, and when it arrived (time zero = "long ago")
   VelocityCommand cmd_{};
   rclcpp::Time last_cmd_time_{0, 0, RCL_ROS_TIME};
+  bool cmd_timed_out_{false};  // for "report changes, not states"
 
-  // Subscribers and timer (kept alive as members)
+  // Subscribers, publisher and timer (kept alive as members)
   rclcpp::Subscription<sensor_msgs::msg::JointState>::SharedPtr joint_sub_;
   rclcpp::Subscription<sensor_msgs::msg::Imu>::SharedPtr imu_sub_;
   rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr odom_sub_;
   rclcpp::Subscription<geometry_msgs::msg::Twist>::SharedPtr cmd_sub_;
+  rclcpp::Publisher<sensor_msgs::msg::JointState>::SharedPtr joint_cmd_pub_;
   rclcpp::TimerBase::SharedPtr timer_;
 };
 
