@@ -11,9 +11,13 @@
 #include <sensor_msgs/msg/joint_state.hpp>
 
 #include "go2_policy/observation_builder.hpp"
+#include "go2_policy/policy_runner.hpp"
 
 namespace go2_policy
 {
+
+// From docs/policy_io.md: the policy was trained at 50 Hz.
+constexpr double kPolicyDt = 0.02;
 
 // ROS 2 wrapper around the tested core library (ObservationBuilder + PolicyRunner).
 class PolicyNode : public rclcpp::Node
@@ -23,7 +27,9 @@ public:
   : Node("policy_node")
   {
     loadParameters();
+    createPolicy();
     createSubscribers();
+    createTimer();  // last: it starts ticking immediately
     RCLCPP_INFO(get_logger(), "policy_node started");
   }
 
@@ -65,6 +71,14 @@ private:
     }
   }
 
+  // Create the tested core library objects now that the settings are known.
+  void createPolicy()
+  {
+    builder_ = std::make_unique<ObservationBuilder>(default_q_);
+    policy_ = std::make_unique<PolicyRunner>(model_path_);
+    RCLCPP_INFO(get_logger(), "policy loaded");
+  }
+
   void createSubscribers()
   {
     joint_sub_ = create_subscription<sensor_msgs::msg::JointState>(
@@ -82,6 +96,43 @@ private:
     cmd_sub_ = create_subscription<geometry_msgs::msg::Twist>(
       "/cmd_vel", 10,
       [this](const geometry_msgs::msg::Twist & msg) {onCmdVel(msg);});
+  }
+
+  // Tick at 50 Hz on the node's clock (follows simulation time when use_sim_time is set).
+  void createTimer()
+  {
+    timer_ = rclcpp::create_timer(
+      this, get_clock(), rclcpp::Duration::from_seconds(kPolicyDt),
+      [this]() {onTimer();});
+  }
+
+  // The control loop: latest values -> observation -> network -> joint targets.
+  void onTimer()
+  {
+    // Safety rule 1: wait until every sensor has spoken at least once.
+    if (!have_joints_ || !have_imu_ || !have_odom_) {
+      RCLCPP_INFO_THROTTLE(get_logger(), *get_clock(), 2000,
+        "waiting for sensors: joints %s, imu %s, odom %s",
+        have_joints_ ? "ok" : "missing",
+        have_imu_ ? "ok" : "missing",
+        have_odom_ ? "ok" : "missing");
+      return;
+    }
+
+    const Observation obs = builder_->build(state_, cmd_, last_action_);
+    const JointArray action = policy_->run(obs);
+
+    JointArray target_q{};
+    for (std::size_t i = 0; i < kNumJoints; ++i) {
+      target_q[i] = default_q_[i] + action_scale_ * action[i];
+    }
+
+    last_action_ = action;  // the RAW action, as the observation expects
+
+    // Temporary until step 5 publishes the targets.
+    RCLCPP_INFO_THROTTLE(get_logger(), *get_clock(), 1000,
+      "FL leg targets: hip %+.3f  thigh %+.3f  calf %+.3f",
+      target_q[0], target_q[4], target_q[8]);
   }
 
   // Store joint angles and speeds in Isaac Lab order, whatever order the sender uses.
@@ -175,6 +226,11 @@ private:
   JointArray default_q_{};
   std::unordered_map<std::string, std::size_t> joint_index_;  // joint name -> Isaac Lab index
 
+  // Core library, created after parameters are known
+  std::unique_ptr<ObservationBuilder> builder_;
+  std::unique_ptr<PolicyRunner> policy_;
+  JointArray last_action_{};  // raw network output from the previous step (zeros at start)
+
   // Latest sensor values (written by callbacks, read by the 50 Hz loop)
   RobotState state_{};
   bool have_joints_{false};
@@ -185,11 +241,12 @@ private:
   VelocityCommand cmd_{};
   rclcpp::Time last_cmd_time_{0, 0, RCL_ROS_TIME};
 
-  // Subscribers (kept alive as members)
+  // Subscribers and timer (kept alive as members)
   rclcpp::Subscription<sensor_msgs::msg::JointState>::SharedPtr joint_sub_;
   rclcpp::Subscription<sensor_msgs::msg::Imu>::SharedPtr imu_sub_;
   rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr odom_sub_;
   rclcpp::Subscription<geometry_msgs::msg::Twist>::SharedPtr cmd_sub_;
+  rclcpp::TimerBase::SharedPtr timer_;
 };
 
 }  // namespace go2_policy

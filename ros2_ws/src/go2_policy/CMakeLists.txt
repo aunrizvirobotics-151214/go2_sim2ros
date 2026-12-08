@@ -34,6 +34,7 @@ find_package(geometry_msgs REQUIRED)
 add_executable(policy_node src/policy_node.cpp)
 ament_target_dependencies(policy_node rclcpp sensor_msgs nav_msgs geometry_msgs)
 target_link_libraries(policy_node go2_policy_core)
+set_target_properties(policy_node PROPERTIES INSTALL_RPATH "${ONNXRUNTIME_ROOT}/lib")
 install(TARGETS policy_node DESTINATION lib/${PROJECT_NAME})
 install(DIRECTORY config launch DESTINATION share/${PROJECT_NAME})
 
