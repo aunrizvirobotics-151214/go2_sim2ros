@@ -37,15 +37,10 @@ Isaac Lab (PPO, RSL-RL) ──► policy.onnx
 
 ## Status
 
-| Phase | Content | Status |
-|---|---|---|
-| 1 | Task specification: observations, actions, commands | done |
-| 2 | Baseline Go2 flat-terrain policy (E001) | done |
-| 4 | Deployment contract, ONNX export, golden test data | done |
-| 5 | C++ core library + ROS 2 policy node | done |
-| 6 | Closed loop in simulation: sim bridge, teleop | in progress |
-| 7 | Nav2 integration | planned |
-| 3 | Reward experiments, rough terrain | later |
+Training, ONNX export, the C++ inference library and the ROS 2 node are done and tested
+against data recorded from Isaac Lab (see `tests/`). Currently working on closed-loop
+walking in simulation with the node in control. After that: a teleop demo, then Nav2,
+then reward experiments to fix the gait (see the experiment log).
 
 ## Results: baseline policy (E001)
 
