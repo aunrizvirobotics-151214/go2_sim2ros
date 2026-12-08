@@ -48,3 +48,7 @@ Rule: map joints **by name**. Unitree SDK and ROS /joint_states use different or
 
 ## Conventions
 - Isaac Lab quaternions are (w, x, y, z); ROS messages are (x, y, z, w). Convert at the boundary.
+
+## To verify when connecting Isaac Sim
+- /odom twist is in the body frame (ROS convention), matching base_lin_vel.
+- /imu orientation is the base orientation relative to world (gravity along −z).

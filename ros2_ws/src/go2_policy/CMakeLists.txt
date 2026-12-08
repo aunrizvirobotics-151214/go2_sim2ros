@@ -28,8 +28,11 @@ target_link_libraries(go2_policy_core PUBLIC
 # ROS 2 node
 find_package(rclcpp REQUIRED)
 find_package(sensor_msgs REQUIRED)
+find_package(nav_msgs REQUIRED)
+find_package(geometry_msgs REQUIRED)
+
 add_executable(policy_node src/policy_node.cpp)
-ament_target_dependencies(policy_node rclcpp sensor_msgs)
+ament_target_dependencies(policy_node rclcpp sensor_msgs nav_msgs geometry_msgs)
 target_link_libraries(policy_node go2_policy_core)
 install(TARGETS policy_node DESTINATION lib/${PROJECT_NAME})
 install(DIRECTORY config launch DESTINATION share/${PROJECT_NAME})
