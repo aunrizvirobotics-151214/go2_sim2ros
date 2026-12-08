@@ -19,35 +19,33 @@ C++ ROS 2 node (ONNX Runtime, 50 Hz): joint states + IMU + /cmd_vel → joint co
 | Phase | Content | Status |
 |---|---|---|
 | 1 | Task specification: observations, actions, commands | done |
-| 2 | Baseline Go2 policy trained in this repo | [done / in progress] |
-| 4 | Deployment contract + ONNX export | [ ] |
-| 5 | C++ ROS 2 policy node | [ ] |
-| 6 | Closed loop: /cmd_vel, teleop, Nav2 | [ ] |
+| 2 | Baseline Go2 flat-terrain policy, trained in this repo | in progress |
+| 4 | Deployment contract + ONNX export | planned |
+| 5 | C++ ROS 2 policy node | planned |
+| 6 | Closed loop: /cmd_vel, teleop, Nav2 | planned |
 | 3 | Reward experiments, rough terrain | later |
 
-Design decisions are logged in [docs/decisions.md](docs/decisions.md).
+Documentation: [task specification](docs/task_spec.md) · [design decisions](docs/decisions.md) · [experiment log](docs/experiments.md)
 
 ## Usage
 
 Requires Isaac Lab 2.3 / Isaac Sim 5.1.
 
 ```bash
-python -m pip install -e source/go2_sim2ros
+# install
+/path/to/IsaacLab/isaaclab.sh -p -m pip install -e source/go2_sim2ros
 
 # train
-python scripts/rsl_rl/train.py --task=[TASK_NAME] --headless
+/path/to/IsaacLab/isaaclab.sh -p scripts/rsl_rl/train.py --task Go2Sim2ros-Flat-v0 --headless
 
 # play a trained policy
-python scripts/rsl_rl/play.py --task=[TASK_NAME]
+/path/to/IsaacLab/isaaclab.sh -p scripts/rsl_rl/play.py --task Go2Sim2ros-Flat-Play-v0
 ```
-
-[ROS 2 node build and launch instructions, once Phase 5 is done]
 
 ## Repository structure
 
 ```
 source/go2_sim2ros/   Isaac Lab task config (inherits Isaac Lab's Go2 flat config)
-scripts/              training, play and export scripts
-docs/                 decisions and experiment logs
-[ros2_ws/              C++ policy node, added in Phase 5]
+scripts/              training and play scripts
+docs/                 task specification, decisions and experiment logs
 ```
