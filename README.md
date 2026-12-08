@@ -19,10 +19,10 @@ C++ ROS 2 node (ONNX Runtime, 50 Hz): joint states + IMU + /cmd_vel → joint co
 | Phase | Content | Status |
 |---|---|---|
 | 1 | Task specification: observations, actions, commands | done |
-| 2 | Baseline Go2 flat-terrain policy, trained in this repo | in progress |
-| 4 | Deployment contract + ONNX export | planned |
-| 5 | C++ ROS 2 policy node | planned |
-| 6 | Closed loop: /cmd_vel, teleop, Nav2 | planned |
+| 2 | Baseline Go2 flat-terrain policy, trained in this repo | done |
+| 4 | Deployment contract + ONNX export | done |
+| 5 | C++ ROS 2 policy node | done |
+| 6 | Closed loop: /cmd_vel, teleop, Nav2 | in progress |
 | 3 | Reward experiments, rough terrain | later |
 
 Documentation: [task specification](docs/task_spec.md) · [design decisions](docs/decisions.md) · [experiment log](docs/experiments.md)
