@@ -4,7 +4,7 @@ Train a velocity-tracking locomotion policy for the Unitree Go2 with PPO in Isaa
 export it to ONNX, and run it from a real-time C++ ROS 2 node, with every step of the
 deployment path verified against the training environment.
 
-<!-- demo GIF here: Go2 walking in sim, driven by the C++ node via /cmd_vel -->
+file:///home/syed/Screencasts/Screencast%20from%2012-09-2026%2002:31:42%20PM.webm
 
 ## Pipeline
 
